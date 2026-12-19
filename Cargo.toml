@@ -1,0 +1,31 @@
+[package]
+name = "aunutg"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "AunuTG — a clean, typed Telegram Bot API client library for Rust. Bot API 10.5 types, builder-style methods, polling and webhook transports, flood-control retries. No framework opinions."
+keywords = ["telegram", "telegram-bot", "bot-api", "api-bindings", "async"]
+categories = ["api-bindings", "asynchronous", "network-programming"]
+repository = "https://github.com/AunuCore/AunuTG"
+documentation = "https://docs.rs/aunutg"
+readme = "README.md"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "fs"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+module_name_repetitions = "allow"
+struct_excessive_bools = "allow"
+too_many_lines = "allow"
