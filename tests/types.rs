@@ -65,7 +65,7 @@ fn update_kinds() {
 #[test]
 fn chat_member_tagged_enum() {
     let admin: ChatMember = serde_json::from_str(
-		r#"{"status":"administrator","user":{"id":7,"is_bot":false,"first_name":"A"},"can_be_edited":true,"is_anonymous":false,"can_manage_chat":true,"can_delete_messages":true,"can_manage_video_chats":true,"can_restrict_members":true,"can_promote_members":false,"can_change_info":true,"can_invite_users":true}"#,
+		r#"{"status":"administrator","user":{"id":7,"is_bot":false,"first_name":"A"},"can_be_edited":true,"is_anonymous":false,"can_manage_chat":true,"can_delete_messages":true,"can_manage_video_chats":true,"can_restrict_members":true,"can_promote_members":false,"can_change_info":true,"can_invite_users":true,"can_post_stories":false,"can_edit_stories":false,"can_delete_stories":false,"can_post_messages":true,"can_edit_messages":true,"can_pin_messages":true,"can_manage_topics":true,"can_manage_direct_messages":true,"can_manage_tags":true,"can_send_welcome_messages":true}"#,
 	)
 	.unwrap();
     assert!(admin.is_admin());
@@ -81,11 +81,11 @@ fn chat_member_tagged_enum() {
 #[test]
 fn bot_full_info_10_5() {
     let me: BotFullInfo = serde_json::from_str(
-		r#"{"id":999,"is_bot":true,"first_name":"AunuTG","username":"AunuTGBot","can_join_groups":true,"can_read_all_group_messages":false,"supports_inline_queries":true,"active_usernames":["AunuTGBot"],"has_topic_sidebar":true}"#,
+		r#"{"id":999,"is_bot":true,"first_name":"AunuTG","username":"AunuTGBot","can_join_groups":true,"can_read_all_group_messages":false,"supports_guest_queries":false,"supports_inline_queries":true,"needs_inline_query_location":false,"can_connect_to_business":false,"has_main_web_app":false,"has_topics_enabled":false,"allows_users_to_create_topics":false,"has_topic_sidebar":true,"can_manage_bots":false,"supports_join_request_queries":false,"active_usernames":["AunuTGBot"]}"#,
 	)
 	.unwrap();
     assert_eq!(me.username.as_deref(), Some("AunuTGBot"));
-    assert_eq!(me.has_topic_sidebar, Some(true));
+    assert!(me.has_topic_sidebar);
 }
 
 #[test]

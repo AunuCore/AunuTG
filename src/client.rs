@@ -1,17 +1,9 @@
 use crate::error::{ApiError, Error, Result};
-use crate::methods::{
-    AnswerCallbackQuery, AnswerInlineQuery, BanChatMember, CopyMessage, DeleteMessage,
-    EditMessageText, ForwardMessage, GetUpdates, PinChatMessage, SendAudio, SendChatAction,
-    SendDice, SendDocument, SendMessage, SendPhoto, SendPoll, SendSticker, SendVideo, SendVoice,
-    SetMessageReaction, SetWebhook, UnbanChatMember,
-};
-use crate::types::{
-    BotCommand, BotCommandScope, BotFullInfo, BotSettings, ChatAction, ChatFullInfo, ChatId,
-    ChatMember, File, InlineQueryResult, InputFile, InputPollOption, ReactionType, WebhookInfo,
-};
+use crate::types::InputFile;
 use reqwest::multipart::{Form, Part};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
 
@@ -235,7 +227,7 @@ impl Bot {
 
     /// Downloads a file by `file_id` (calls `getFile` first).
     pub async fn download_file_by_id(&self, file_id: &str) -> Result<Vec<u8>> {
-        let file = self.get_file(file_id).await?;
+        let file = self.get_file(file_id.to_owned()).send().await?;
         match file.file_path {
             Some(path) => self.download_file(&path).await,
             None => Err(Error::Api(ApiError {
@@ -246,276 +238,69 @@ impl Bot {
             })),
         }
     }
+}
 
-    // --- Direct methods -------------------------------------------------
-
-    /// `getMe` — returns full information about the bot (Bot API 10.5).
-    pub async fn get_me(&self) -> Result<BotFullInfo> {
-        self.call("getMe", &serde_json::json!({})).await
+/// Sends builder parameters as JSON, or as multipart form data when a file
+/// upload or attachment is present.
+pub(crate) async fn send_params<T, P>(
+    bot: &Bot,
+    method: &str,
+    params: &P,
+    files: Vec<(String, InputFile)>,
+    attachments: Vec<(String, InputFile)>,
+) -> Result<T>
+where
+    T: DeserializeOwned,
+    P: Serialize,
+{
+    let needs_multipart = files.iter().any(|(_, file)| file.needs_upload())
+        || attachments.iter().any(|(_, file)| file.needs_upload());
+    if !needs_multipart {
+        return bot.call(method, params).await;
     }
-
-    /// `getFile` — basic information about a file, ready for download.
-    pub async fn get_file(&self, file_id: &str) -> Result<File> {
-        self.call("getFile", &serde_json::json!({ "file_id": file_id }))
-            .await
-    }
-
-    /// `getWebhookInfo` — current webhook status.
-    pub async fn get_webhook_info(&self) -> Result<WebhookInfo> {
-        self.call("getWebhookInfo", &serde_json::json!({})).await
-    }
-
-    /// `deleteWebhook`.
-    pub async fn delete_webhook(&self, drop_pending_updates: bool) -> Result<bool> {
-        self.call(
-            "deleteWebhook",
-            &serde_json::json!({ "drop_pending_updates": drop_pending_updates }),
-        )
-        .await
-    }
-
-    /// `setMyCommands`.
-    pub async fn set_my_commands(&self, commands: &[BotCommand]) -> Result<bool> {
-        self.call(
-            "setMyCommands",
-            &serde_json::json!({ "commands": commands }),
-        )
-        .await
-    }
-
-    /// `setMyCommands` with an explicit scope and language.
-    pub async fn set_my_commands_scoped(
-        &self,
-        commands: &[BotCommand],
-        scope: Option<&BotCommandScope>,
-        language_code: Option<&str>,
-    ) -> Result<bool> {
-        let mut params = serde_json::json!({ "commands": commands });
-        if let Some(scope) = scope {
-            params["scope"] = serde_json::to_value(scope)?;
+    let value = serde_json::to_value(params)?;
+    let file_map: HashMap<&str, &InputFile> = files
+        .iter()
+        .map(|(name, file)| (name.as_str(), file))
+        .collect();
+    let mut form = Form::new();
+    if let serde_json::Value::Object(map) = value {
+        for (key, field_value) in map {
+            if let Some(file) = file_map.get(key.as_str()) {
+                let (next_form, text) = attach_file(form, key.clone(), file).await?;
+                form = next_form.text(key, text);
+            } else {
+                let text = match &field_value {
+                    serde_json::Value::String(s) => s.clone(),
+                    serde_json::Value::Bool(b) => b.to_string(),
+                    serde_json::Value::Number(n) => n.to_string(),
+                    other => serde_json::to_string(other)?,
+                };
+                form = form.text(key, text);
+            }
         }
-        if let Some(language) = language_code {
-            params["language_code"] = serde_json::Value::String(language.to_owned());
+    }
+    for (name, file) in &attachments {
+        if file.needs_upload() {
+            let (next_form, _) = attach_file(form, name.clone(), file).await?;
+            form = next_form;
         }
-        self.call("setMyCommands", &params).await
     }
-
-    /// `getMyCommands`.
-    pub async fn get_my_commands(
-        &self,
-        scope: Option<&BotCommandScope>,
-        language_code: Option<&str>,
-    ) -> Result<Vec<BotCommand>> {
-        let mut params = serde_json::json!({});
-        if let Some(scope) = scope {
-            params["scope"] = serde_json::to_value(scope)?;
-        }
-        if let Some(language) = language_code {
-            params["language_code"] = serde_json::Value::String(language.to_owned());
-        }
-        self.call("getMyCommands", &params).await
-    }
-
-    /// `setMySettings` (Bot API 10.5) — change the bot's own settings.
-    pub async fn set_my_settings(&self, settings: &BotSettings) -> Result<bool> {
-        self.call("setMySettings", settings).await
-    }
-
-    /// `leaveChat`.
-    pub async fn leave_chat(&self, chat_id: impl Into<ChatId>) -> Result<bool> {
-        self.call(
-            "leaveChat",
-            &serde_json::json!({ "chat_id": chat_id.into() }),
-        )
-        .await
-    }
-
-    /// `getChat`.
-    pub async fn get_chat(&self, chat_id: impl Into<ChatId>) -> Result<ChatFullInfo> {
-        self.call("getChat", &serde_json::json!({ "chat_id": chat_id.into() }))
-            .await
-    }
-
-    /// `getChatAdministrators`.
-    pub async fn get_chat_administrators(
-        &self,
-        chat_id: impl Into<ChatId>,
-    ) -> Result<Vec<ChatMember>> {
-        self.call(
-            "getChatAdministrators",
-            &serde_json::json!({ "chat_id": chat_id.into() }),
-        )
-        .await
-    }
-
-    /// `getChatMember`.
-    pub async fn get_chat_member(
-        &self,
-        chat_id: impl Into<ChatId>,
-        user_id: i64,
-    ) -> Result<ChatMember> {
-        self.call(
-            "getChatMember",
-            &serde_json::json!({ "chat_id": chat_id.into(), "user_id": user_id }),
-        )
-        .await
-    }
-
-    // --- Builder entry points -------------------------------------------
-
-    pub fn send_message(
-        &self,
-        chat_id: impl Into<ChatId>,
-        text: impl Into<String>,
-    ) -> SendMessage<'_> {
-        SendMessage::new(self, chat_id, text)
-    }
-
-    pub fn send_photo(&self, chat_id: impl Into<ChatId>, photo: InputFile) -> SendPhoto<'_> {
-        SendPhoto::new(self, chat_id, photo)
-    }
-
-    pub fn send_document(
-        &self,
-        chat_id: impl Into<ChatId>,
-        document: InputFile,
-    ) -> SendDocument<'_> {
-        SendDocument::new(self, chat_id, document)
-    }
-
-    pub fn send_video(&self, chat_id: impl Into<ChatId>, video: InputFile) -> SendVideo<'_> {
-        SendVideo::new(self, chat_id, video)
-    }
-
-    pub fn send_audio(&self, chat_id: impl Into<ChatId>, audio: InputFile) -> SendAudio<'_> {
-        SendAudio::new(self, chat_id, audio)
-    }
-
-    pub fn send_voice(&self, chat_id: impl Into<ChatId>, voice: InputFile) -> SendVoice<'_> {
-        SendVoice::new(self, chat_id, voice)
-    }
-
-    pub fn send_sticker(&self, chat_id: impl Into<ChatId>, sticker: InputFile) -> SendSticker<'_> {
-        SendSticker::new(self, chat_id, sticker)
-    }
-
-    pub fn send_chat_action(
-        &self,
-        chat_id: impl Into<ChatId>,
-        action: ChatAction,
-    ) -> SendChatAction<'_> {
-        SendChatAction::new(self, chat_id, action)
-    }
-
-    pub fn edit_message_text(
-        &self,
-        chat_id: impl Into<ChatId>,
-        message_id: i64,
-        text: impl Into<String>,
-    ) -> EditMessageText<'_> {
-        EditMessageText::new(self, chat_id, message_id, text)
-    }
-
-    pub fn delete_message(&self, chat_id: impl Into<ChatId>, message_id: i64) -> DeleteMessage<'_> {
-        DeleteMessage::new(self, chat_id, message_id)
-    }
-
-    pub fn answer_callback_query(
-        &self,
-        callback_query_id: impl Into<String>,
-    ) -> AnswerCallbackQuery<'_> {
-        AnswerCallbackQuery::new(self, callback_query_id)
-    }
-
-    pub fn forward_message(
-        &self,
-        chat_id: impl Into<ChatId>,
-        from_chat_id: impl Into<ChatId>,
-        message_id: i64,
-    ) -> ForwardMessage<'_> {
-        ForwardMessage::new(self, chat_id, from_chat_id, message_id)
-    }
-
-    pub fn copy_message(
-        &self,
-        chat_id: impl Into<ChatId>,
-        from_chat_id: impl Into<ChatId>,
-        message_id: i64,
-    ) -> CopyMessage<'_> {
-        CopyMessage::new(self, chat_id, from_chat_id, message_id)
-    }
-
-    pub fn pin_chat_message(
-        &self,
-        chat_id: impl Into<ChatId>,
-        message_id: i64,
-    ) -> PinChatMessage<'_> {
-        PinChatMessage::new(self, chat_id, message_id)
-    }
-
-    pub fn ban_chat_member(&self, chat_id: impl Into<ChatId>, user_id: i64) -> BanChatMember<'_> {
-        BanChatMember::new(self, chat_id, user_id)
-    }
-
-    pub fn unban_chat_member(
-        &self,
-        chat_id: impl Into<ChatId>,
-        user_id: i64,
-    ) -> UnbanChatMember<'_> {
-        UnbanChatMember::new(self, chat_id, user_id)
-    }
-
-    pub fn get_updates(&self) -> GetUpdates<'_> {
-        GetUpdates::new(self)
-    }
-
-    pub fn set_webhook(&self, url: impl Into<String>) -> SetWebhook<'_> {
-        SetWebhook::new(self, url)
-    }
-
-    pub fn send_dice(&self, chat_id: impl Into<ChatId>) -> SendDice<'_> {
-        SendDice::new(self, chat_id)
-    }
-
-    pub fn set_message_reaction(
-        &self,
-        chat_id: impl Into<ChatId>,
-        message_id: i64,
-        reaction: Vec<ReactionType>,
-    ) -> SetMessageReaction<'_> {
-        SetMessageReaction::new(self, chat_id, message_id, reaction)
-    }
-
-    pub fn answer_inline_query(
-        &self,
-        inline_query_id: impl Into<String>,
-        results: Vec<InlineQueryResult>,
-    ) -> AnswerInlineQuery<'_> {
-        AnswerInlineQuery::new(self, inline_query_id, results)
-    }
-
-    pub fn send_poll(
-        &self,
-        chat_id: impl Into<ChatId>,
-        question: impl Into<String>,
-        options: Vec<InputPollOption>,
-    ) -> SendPoll<'_> {
-        SendPoll::new(self, chat_id, question, options)
-    }
+    bot.call_multipart(method, form).await
 }
 
 /// Attaches an [`InputFile`] to a multipart form under `field`, returning the
 /// form and the JSON-side value (`attach://field` for uploads).
 pub(crate) async fn attach_file(
     form: Form,
-    field: &'static str,
+    field: String,
     file: &InputFile,
 ) -> Result<(Form, String)> {
     match file {
         InputFile::FileId(value) | InputFile::Url(value) => Ok((form, value.clone())),
         InputFile::Bytes { bytes, file_name } => {
             let part = Part::bytes(bytes.clone()).file_name(file_name.clone());
-            Ok((form.part(field, part), format!("attach://{field}")))
+            Ok((form.part(field.clone(), part), format!("attach://{field}")))
         }
         InputFile::Path(path) => {
             let bytes = tokio::fs::read(path).await?;
@@ -524,7 +309,7 @@ pub(crate) async fn attach_file(
                 |name| name.to_string_lossy().into_owned(),
             );
             let part = Part::bytes(bytes).file_name(file_name);
-            Ok((form.part(field, part), format!("attach://{field}")))
+            Ok((form.part(field.clone(), part), format!("attach://{field}")))
         }
     }
 }

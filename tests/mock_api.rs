@@ -103,7 +103,7 @@ async fn get_me_and_send_message() {
             (
                 200,
                 ok(
-                    r#"{"id":999,"is_bot":true,"first_name":"AunuTG","username":"AunuTGBot","can_join_groups":true}"#,
+                    r#"{"id":999,"is_bot":true,"first_name":"AunuTG","username":"AunuTGBot","can_join_groups":true,"can_read_all_group_messages":false,"supports_guest_queries":false,"supports_inline_queries":true,"needs_inline_query_location":false,"can_connect_to_business":false,"has_main_web_app":false,"has_topics_enabled":false,"allows_users_to_create_topics":false,"has_topic_sidebar":true,"can_manage_bots":false,"supports_join_request_queries":false}"#,
                 ),
             )
         } else if path.ends_with("/sendMessage") {
@@ -164,7 +164,12 @@ async fn flood_control_retry() {
         if index == 0 {
             (429, r#"{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":0}}"#.to_owned())
         } else {
-            (200, ok(r#"{"id":1,"is_bot":true,"first_name":"B"}"#))
+            (
+                200,
+                ok(
+                    r#"{"id":1,"is_bot":true,"first_name":"B","can_join_groups":false,"can_read_all_group_messages":false,"supports_guest_queries":false,"supports_inline_queries":false,"needs_inline_query_location":false,"can_connect_to_business":false,"has_main_web_app":false,"has_topics_enabled":false,"allows_users_to_create_topics":false,"has_topic_sidebar":false,"can_manage_bots":false,"supports_join_request_queries":false}"#,
+                ),
+            )
         }
     });
     let bot = bot(&server).with_retry(RetryConfig {
@@ -259,12 +264,13 @@ async fn send_photo_by_file_id_uses_json() {
 async fn set_my_settings_10_5() {
     let server = start_mock(|_, _, _| (200, ok("true")));
     let bot = bot(&server);
-    let settings = BotSettings {
-        can_join_groups: Some(true),
-        supports_inline_queries: Some(true),
-        ..BotSettings::default()
-    };
-    assert!(bot.set_my_settings(&settings).await.unwrap());
+    assert!(bot
+        .set_my_settings()
+        .can_join_groups(true)
+        .supports_inline_queries(true)
+        .send()
+        .await
+        .unwrap());
     let requests = server.requests.lock().unwrap();
     let body: serde_json::Value = serde_json::from_str(&requests[0].1).unwrap();
     assert_eq!(body["can_join_groups"], true);
@@ -275,15 +281,17 @@ async fn set_my_settings_10_5() {
 async fn answer_inline_query_article() {
     let server = start_mock(|_, _, _| (200, ok("true")));
     let bot = bot(&server);
-    let results = vec![InlineQueryResult::Article {
-        id: "1".to_owned(),
-        title: "Hello".to_owned(),
-        input_message_content: InputMessageContent::new("Hello world"),
-        reply_markup: None,
-        url: None,
-        description: Some("greeting".to_owned()),
-        thumbnail_url: None,
-    }];
+    let mut article = InlineQueryResultArticle::new(
+        "1",
+        "Hello",
+        InputMessageContent::InputTextMessageContent(Box::new(InputTextMessageContent::new(
+            "Hello world",
+        ))),
+    );
+    article.description = Some("greeting".to_owned());
+    let results = vec![InlineQueryResult::InlineQueryResultArticle(Box::new(
+        article,
+    ))];
     assert!(bot
         .answer_inline_query("q1", results)
         .cache_time(60)
@@ -311,4 +319,87 @@ async fn raw_call_escape_hatch() {
         .await
         .unwrap();
     assert_eq!(value["answer"], 42);
+}
+
+#[tokio::test]
+async fn send_media_group_with_attach() {
+    let server = start_mock(|path, body, _| {
+        assert!(path.ends_with("/sendMediaGroup"));
+        assert!(
+            body.contains("attach://p1"),
+            "media json should reference attach://p1: {body}"
+        );
+        assert!(
+            body.contains("photo-one.png"),
+            "upload part should carry the file name: {body}"
+        );
+        (200, ok("[]"))
+    });
+    let bot = bot(&server);
+    let media = vec![
+        InputMedia::from(InputMediaPhoto::new("attach://p1")),
+        InputMedia::from(InputMediaPhoto::new("EXISTING_FILE_ID")),
+    ];
+    let sent = bot
+        .send_media_group(42, media)
+        .attach("p1", InputFile::bytes(b"PNGDATA".to_vec(), "photo-one.png"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sent.len(), 0);
+}
+
+#[tokio::test]
+async fn send_invoice_request_shape() {
+    let server = start_mock(|path, _, _| {
+        assert!(path.ends_with("/sendInvoice"));
+        (
+            200,
+            ok(r#"{"message_id":7,"date":1,"chat":{"id":42,"type":"private"}}"#),
+        )
+    });
+    let bot = bot(&server);
+    let message = bot
+        .send_invoice(
+            42,
+            "Pro plan",
+            "One month of Pro",
+            "order-1",
+            "XTR",
+            vec![LabeledPrice::new("Pro", 500)],
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(message.message_id, 7);
+    let requests = server.requests.lock().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&requests[0].1).unwrap();
+    assert_eq!(body["currency"], "XTR");
+    assert_eq!(body["prices"][0]["amount"], 500);
+    assert_eq!(body["payload"], "order-1");
+}
+
+#[tokio::test]
+async fn send_message_with_keyboard_and_entities() {
+    let server = start_mock(|_, _, _| {
+        (
+            200,
+            ok(r#"{"message_id":3,"date":1,"chat":{"id":42,"type":"private"}}"#),
+        )
+    });
+    let bot = bot(&server);
+    let markup = InlineKeyboardMarkup::row(vec![InlineKeyboardButton::callback("Yes", "y")]);
+    bot.send_message(42, "Pick one")
+        .reply_markup(ReplyMarkup::Inline(markup))
+        .entities(vec![MessageEntity::new("bold", 0, 4)])
+        .send()
+        .await
+        .unwrap();
+    let requests = server.requests.lock().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&requests[0].1).unwrap();
+    assert_eq!(
+        body["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+        "y"
+    );
+    assert_eq!(body["entities"][0]["type"], "bold");
 }

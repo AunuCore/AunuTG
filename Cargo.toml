@@ -1,10 +1,11 @@
 [package]
 name = "aunutg"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT"
-description = "AunuTG — a clean, typed Telegram Bot API client library for Rust. Bot API 10.5 types, builder-style methods, polling and webhook transports, flood-control retries. No framework opinions."
+description = "AunuTG — a clean, typed Telegram Bot API client library for Rust with complete Bot API 10.5 coverage: every type and method, builder-style calls, polling and webhook transports, flood-control retries. No framework opinions."
+exclude = ["tools/*"]
 keywords = ["telegram", "telegram-bot", "bot-api", "api-bindings", "async"]
 categories = ["api-bindings", "asynchronous", "network-programming"]
 repository = "https://github.com/AunuCore/AunuTG"

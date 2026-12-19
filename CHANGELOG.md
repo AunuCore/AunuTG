@@ -3,6 +3,41 @@
 All notable changes to AunuTG are documented here. This project follows
 [Semantic Versioning](https://semver.org).
 
+## [0.2.0] - 2026-12-19
+
+Complete Bot API coverage release.
+
+### Added
+
+- **Every Bot API 10.5 type and method** — 426 types and 194 methods,
+  generated from the official Bot API specification (`tools/generate.py`).
+  A coverage test asserts that no method or type is missing.
+- Media groups and paid media with `attach://` uploads via the builder
+  `.attach(name, file)` method.
+- Payments (invoices, Stars), inline mode (all result types), polls and
+  quizzes, chat administration, forum topics, stories, gifts, business
+  accounts, rich messages and rich text, passport, games — all typed.
+- Ergonomic `new()` constructors on every type, `From` conversions from
+  union subtypes, and hand-written helpers (`Message::command`,
+  `ChatMember::is_admin`, `Update::effective_message`, `reply_to` on send
+  builders, keyboard button constructors).
+- 41 tests: mock Bot API server tests plus round-trip coverage tests for
+  buttons, media, polls, payments, inline results, rich text, and more.
+
+### Changed
+
+- `send*` builders take `chat_id` as the first constructor argument
+  (Bot API 10.5 marks it conditionally required for ephemeral messages).
+- `editMessageText` and friends follow the spec: all parameters are
+  optional setters (`.text(..).chat_id(..).message_id(..)`).
+- `CallbackQuery.message` is now `MaybeInaccessibleMessage`, as in the
+  Bot API; `Update` message fields are boxed to keep the struct small.
+
+### Removed
+
+- The hand-written partial method set from 0.1.0 (superseded by the
+  generated complete set). 0.1.0 is yanked on crates.io.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

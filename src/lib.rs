@@ -5,8 +5,9 @@
 //! to the Bot API and stays out of your architecture: no command framework,
 //! no dialogue state machine, no opinions about how your bot is structured.
 //!
-//! - **Bot API 10.5 types** — `BotFullInfo`, `setMySettings`, and the rest of
-//!   the current API, with forward-compatible deserialization
+//! - **Complete Bot API 10.5 coverage** — every type and every method,
+//!   generated from the official specification, with forward-compatible
+//!   deserialization so future Bot API fields never break your build
 //! - **Builder-style methods** — `bot.send_message(chat, text).parse_mode(..).send().await`
 //! - **Polling and webhook transports** — [`Poller`] for long polling,
 //!   [`parse_update`] + [`verify_secret`] for webhook servers
@@ -52,13 +53,29 @@
 
 pub mod client;
 pub mod error;
+pub mod helpers;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    rustdoc::bare_urls,
+    rustdoc::invalid_html_tags
+)]
 pub mod methods;
 pub mod polling;
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    rustdoc::bare_urls,
+    rustdoc::invalid_html_tags
+)]
 pub mod types;
 pub mod webhook;
 
 pub use client::{Bot, RetryConfig};
 pub use error::{ApiError, Error, Result};
+pub use helpers::UpdateKind;
+#[allow(clippy::wildcard_imports)]
+pub use methods::*;
 pub use polling::Poller;
 #[allow(clippy::wildcard_imports)]
 pub use types::*;

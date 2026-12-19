@@ -2,13 +2,16 @@
 //!
 //! Run with: `TELEGRAM_BOT_TOKEN=<token> cargo run --example keyboard_bot`
 
-use aunutg::{Bot, InlineKeyboardButton, InlineKeyboardMarkup, Poller, ReplyMarkup};
+use aunutg::{
+    Bot, InlineKeyboardButton, InlineKeyboardMarkup, MaybeInaccessibleMessage, Poller, ReplyMarkup,
+};
 use std::collections::HashMap;
 
 #[tokio::main]
 async fn main() -> aunutg::Result<()> {
     let bot = Bot::from_env()?;
-    bot.set_my_commands(&[aunutg::BotCommand::new("vote", "Start a vote")])
+    bot.set_my_commands(vec![aunutg::BotCommand::new("vote", "Start a vote")])
+        .send()
         .await?;
     println!("Keyboard bot running. Send /vote in a chat.");
 
@@ -41,19 +44,18 @@ async fn main() -> aunutg::Result<()> {
                     .text(format!("{choice}: {count} vote(s)"))
                     .send()
                     .await?;
-                if let Some(message) = &query.message {
+                if let Some(MaybeInaccessibleMessage::Message(message)) = &query.message {
                     let summary = votes
                         .iter()
                         .map(|(k, v)| format!("{k}: {v}"))
                         .collect::<Vec<_>>()
                         .join("\n");
-                    bot.edit_message_text(
-                        message.chat.id,
-                        message.message_id,
-                        format!("Best language for bots?\n\n{summary}"),
-                    )
-                    .send()
-                    .await?;
+                    bot.edit_message_text()
+                        .text(format!("Best language for bots?\n\n{summary}"))
+                        .chat_id(message.chat.id)
+                        .message_id(message.message_id)
+                        .send()
+                        .await?;
                 }
             }
         }
