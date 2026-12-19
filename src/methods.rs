@@ -1,6 +1,6 @@
 //! Builder-style Bot API method calls.
 //!
-//! Every builder is created from [`Bot`](crate::Bot) (for example
+//! Every builder is created from [`Bot`] (for example
 //! `bot.send_message(chat_id, text)`) and executed with `.send().await`.
 
 use crate::client::{attach_file, Bot};
